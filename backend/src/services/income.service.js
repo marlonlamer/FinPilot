@@ -19,13 +19,30 @@ const createIncome = async ({
   title,
   amount,
   source,
-  userId
+  destination,
+  userId,
+  date,
+  isRecurring,
+  recurrenceFrequency,
+  recurrenceEndDate
 }) => {
   if (!userId) {
     throw new Error("User ID is required");
   }
 
-  const created = await prisma.income.create({ data: { title, amount: Number(amount), source, userId } });
+  const created = await prisma.income.create({
+    data: {
+      title,
+      amount: Number(amount),
+      source,
+      destination: destination || null,
+      userId,
+      date: date ? new Date(date) : undefined,
+      isRecurring,
+      recurrenceFrequency,
+      recurrenceEndDate
+    }
+  });
   // Increase user's available balance by income amount
   await prisma.user.updateMany({ where: { id: Number(userId) }, data: { availableBalance: { increment: Number(amount) } } });
   try { await recalcUserAggregates(userId); } catch (e) {}
@@ -43,7 +60,21 @@ const deleteIncome = async (id, userId) => {
 const updateIncome = async (id, data, userId) => {
   const existing = await prisma.income.findUnique({ where: { id: Number(id) } });
   if (!existing || existing.userId !== Number(userId)) throw new Error('Income not found or not permitted');
-  const result = await prisma.income.updateMany({ where: { id: Number(id), userId }, data: { title: data.title, amount: data.amount != null ? Number(data.amount) : undefined, source: data.source, date: data.date ? new Date(data.date) : undefined } });
+  const result = await prisma.income.updateMany({
+    where: { id: Number(id), userId },
+    data: {
+      title: data.title,
+      amount: data.amount != null ? Number(data.amount) : undefined,
+      source: data.source,
+      destination: data.destination !== undefined ? data.destination || null : undefined,
+      date: data.date ? new Date(data.date) : undefined,
+      isRecurring: data.isRecurring !== undefined ? data.isRecurring : undefined,
+      recurrenceFrequency: data.recurrenceFrequency !== undefined ? data.recurrenceFrequency : undefined,
+      recurrenceEndDate: data.recurrenceEndDate !== undefined
+        ? data.recurrenceEndDate ? new Date(data.recurrenceEndDate) : null
+        : undefined
+    }
+  });
   if (result.count === 0) throw new Error('Income not found or not permitted');
   const updated = await prisma.income.findUnique({ where: { id: Number(id) } });
   // adjust user's available balance by delta (new - old)

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Outlet } from "react-router-dom";
 import Sidebar from "../components/Sidebar/Sidebar";
 import Navbar from "../components/Navbar/Navbar";
@@ -7,7 +7,20 @@ import "./AppLayout.css";
 export default function AppLayout(props) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
-  const { monthNames, selectedMonth, setSelectedMonth, selectedYear, setSelectedYear, dateFilter, setDateFilter, authToken, logout } = props;
+  const { logout } = props;
+
+  useEffect(() => {
+    if (!isSidebarOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    const mainContent = document.querySelector(".app-main");
+    const previousMainOverflow = mainContent?.style.overflow;
+    document.body.style.overflow = "hidden";
+    if (mainContent) mainContent.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      if (mainContent) mainContent.style.overflow = previousMainOverflow;
+    };
+  }, [isSidebarOpen]);
 
   return (
     <div className="app-layout">
@@ -22,7 +35,7 @@ export default function AppLayout(props) {
           />
       )}
       <div className="app-content">
-        <Navbar monthNames={monthNames} selectedMonth={selectedMonth} setSelectedMonth={setSelectedMonth} selectedYear={selectedYear} setSelectedYear={setSelectedYear} dateFilter={dateFilter} setDateFilter={setDateFilter} authToken={authToken} logout={logout} 
+        <Navbar logout={logout}
           onMenuClick={() => setIsSidebarOpen(true)}
         />
         <main className="app-main">

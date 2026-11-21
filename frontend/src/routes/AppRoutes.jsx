@@ -22,36 +22,61 @@ import ProtectedRoute from "./ProtectedRoutes";
 import { api, getCurrentUserId, clearCurrentUser } from "../services/api";
 import { formatCurrency as formatCurrencyValue, getCurrencySymbol } from "../utils/formatCurrency";
 import { formatYearMonth } from "../utils/dateUtils";
+import { budgetService } from "../features/budgets/services/budgetServices";
+import { normalizeIncomeRecord } from "../features/income/utils/incomeTransactionMapping";
+
+const normalizeExpense = (expense = {}) => ({
+	...expense,
+	description: expense.description ?? expense.title ?? "",
+	merchant: expense.merchant ?? expense.recipient ?? "",
+	paymentSource: expense.paymentSource ?? expense.paymentSourceAccount ?? expense.account ?? expense.source ?? "",
+	isRecurring: expense.isRecurring ?? expense.recurring ?? false,
+	recurrenceFrequency: expense.recurrenceFrequency ?? expense.recurrence ?? undefined,
+	recurrenceEndDate: expense.recurrenceEndDate ?? undefined,
+});
+
+const hasStoredAuthToken = () => {
+	try {
+		return Boolean(localStorage.getItem("token"));
+	} catch {
+		return false;
+	}
+};
 
 function AppController() {
 	// Most of the application state and handlers were copied from App.jsx
 	const [expenses, setExpenses] = useState([]);
+	const [expenseHistory, setExpenseHistory] = useState(null);
 	const [incomes, setIncomes] = useState([]);
-
-	const [incomeForm, setIncomeForm] = useState({
-		amount: "",
-		category: "",
-		source: "",
-		date: new Date().toISOString().slice(0, 10),
-		notes: "",
-		recurring: false,
-		recurrence: "monthly"
-	});
+	const [analyticsDataStatus, setAnalyticsDataStatus] = useState(() => hasStoredAuthToken()
+		? { incomes: "loading", expenses: "loading" }
+		: { incomes: "unavailable", expenses: "unavailable" });
 
 	const [dashboardTotals, setDashboardTotals] = useState({ totalSavings: 0, availableBalance: 0 });
 	const [savingsHistory, setSavingsHistory] = useState([]);
+	const [savingsHistoryStatus, setSavingsHistoryStatus] = useState(() => hasStoredAuthToken() ? "loading" : "unavailable");
 
 	const fetchSavingsHistory = async () => {
+		if (!hasStoredAuthToken()) {
+			setSavingsHistory([]);
+			setSavingsHistoryStatus("unavailable");
+			return;
+		}
+		const uid = getCurrentUserId();
+		if (!uid) {
+			setSavingsHistory([]);
+			setSavingsHistoryStatus("unavailable");
+			return;
+		}
+		setSavingsHistoryStatus("loading");
 		try {
-			const uid = getCurrentUserId();
-			if (!uid) return setSavingsHistory([]);
-			const pad = (n) => String(n + 1).padStart(2, "0");
-			const monthKey = `${selectedYear}-${pad(selectedMonth)}`;
+			const monthKey = `${selectedYear}-${String(selectedMonth + 1).padStart(2, "0")}`;
 			const list = await api.get(`/savings/history/${uid}`, { params: { month: monthKey } });
 			setSavingsHistory(Array.isArray(list) ? list : []);
+			setSavingsHistoryStatus("loaded");
 		} catch (e) {
 			console.warn('Failed to fetch savings history', e);
-			setSavingsHistory([]);
+			setSavingsHistoryStatus("unavailable");
 		}
 	};
 
@@ -116,21 +141,36 @@ function AppController() {
 
 	const fetchExpenses = async () => {
 		try {
+			if (!hasStoredAuthToken()) return;
 			const monthKey = formatYearMonth(selectedYear, selectedMonth);
 			const data = await api.get("/expenses", { params: { month: monthKey } });
-			setExpenses(data);
+			setExpenses(Array.isArray(data) ? data.map(normalizeExpense) : []);
 		} catch (e) {
 			console.warn("Failed to fetch expenses", e);
 		}
 	};
 
+	const fetchExpenseHistory = async () => {
+		try {
+			if (!hasStoredAuthToken()) return;
+			const data = await api.get("/expenses");
+			setExpenseHistory(Array.isArray(data) ? data.map(normalizeExpense) : []);
+			setAnalyticsDataStatus(prev => ({ ...prev, expenses: "loaded" }));
+		} catch (e) {
+			console.warn("Failed to fetch historical expenses", e);
+			setAnalyticsDataStatus(prev => ({ ...prev, expenses: "unavailable" }));
+		}
+	};
+
 	const fetchIncomes = async () => {
 		try {
-			const monthKey = formatYearMonth(selectedYear, selectedMonth);
-			const data = await api.get("/incomes", { params: { month: monthKey } });
-			setIncomes(data);
+			if (!hasStoredAuthToken()) return;
+			const data = await api.get("/incomes");
+			setIncomes(Array.isArray(data) ? data.map(normalizeIncomeRecord) : []);
+			setAnalyticsDataStatus(prev => ({ ...prev, incomes: "loaded" }));
 		} catch (e) {
 			console.warn("Failed to fetch incomes", e);
+			setAnalyticsDataStatus(prev => ({ ...prev, incomes: "unavailable" }));
 		}
 	};
 
@@ -154,10 +194,10 @@ function AppController() {
 	};
 
 	useEffect(() => {
+		if (!hasStoredAuthToken()) return;
 		fetchExpenses();
 		fetchIncomes();
 		fetchSavingsHistory();
-		if (localStorage.getItem('token')) fetchBudgets();
 		// fetch dashboard totals (savings, available balance)
 		(async () => {
 			try {
@@ -166,6 +206,11 @@ function AppController() {
 			} catch (e) { console.warn('Failed to fetch dashboard', e); }
 		})();
 	}, [selectedYear, selectedMonth]);
+
+	useEffect(() => {
+		if (!hasStoredAuthToken()) return;
+		fetchExpenseHistory();
+	}, []);
 
 	const [perCategoryBudgets, setPerCategoryBudgets] = useState(() => {
 		try {
@@ -181,6 +226,7 @@ function AppController() {
 
 	const fetchBudgetSummary = async () => {
 		try {
+			if (!hasStoredAuthToken()) return;
 			const uid = getCurrentUserId();
 			if (!uid) return;
 			const monthKey = `${selectedYear}-${String((selectedMonth || 0) + 1).padStart(2, '0')}`;
@@ -196,10 +242,12 @@ function AppController() {
 
 	const fetchBudgets = async () => {
 		try {
+			if (!hasStoredAuthToken()) return;
 			const uid = getCurrentUserId();
 			if (!uid) return;
-	
-			const list = await api.get('/budgets', { params: { month: monthKey } });
+
+			const month = formatYearMonth(selectedYear, selectedMonth);
+			const list = await api.get('/budgets', { params: { month } });
             const { budgets, meta } = budgetService.mapBudgets(list);
 
 			setPerCategoryBudgets(budgets);
@@ -207,6 +255,11 @@ function AppController() {
 		} catch (e) {
 			console.warn('Failed to fetch budgets', e);
 		}
+	};
+
+	const refreshBudgetData = async () => {
+		await fetchBudgets();
+		await fetchBudgetSummary();
 	};
 
 	useEffect(() => {
@@ -231,159 +284,76 @@ function AppController() {
 		} catch {}
 	}, [perCategoryBudgets, userKey]);
 
-	const [incomeModalOpen, setIncomeModalOpen] = useState(false);
 	const [expenseModalOpen, setExpenseModalOpen] = useState(false);
 	const [editingExpenseId, setEditingExpenseId] = useState(null);
-	const [editingIncomeId, setEditingIncomeId] = useState(null);
-
-	const handleSubmit = async (e) => {
-		e.preventDefault();
-		if (editingExpenseId) {
-			try {
-				const t = toast.loading('Updating expense...');
-				const updated = await api.put(`/expenses/${editingExpenseId}`, {
-					amount: form.amount,
-					category: form.category,
-					description: form.description,
-					source: form.source,
-					date: form.date,
-					notes: form.notes,
-					recurring: !!form.recurring,
-					recurrence: form.recurrence || undefined,
-					paymentMethod: form.paymentMethod || undefined
-				});
-				setExpenses(prev => prev.map(p => (p.id === editingExpenseId ? updated : p)));
-				toast.success('Expense updated successfully', { id: t });
-			} catch (e) {
-				toast.error('Failed to update expense');
-				console.warn("Update expense failed, applying locally", e);
-				setExpenses(prev => prev.map(p => (p.id === editingExpenseId ? { ...p, ...form, amount: Number(form.amount) } : p)));
-			} finally {
-				setEditingExpenseId(null);
-				setForm({ amount: "", category: "", description: "", source: "", date: new Date().toISOString().slice(0, 10), notes: "" });
-				setExpenseModalOpen(false);
-			}
-			return;
-		}
-
-		try {
-			const payload = {
-				amount: form.amount,
-				category: form.category,
-				description: form.description,
-				source: form.source,
-				date: form.date,
-				notes: form.notes,
-				recurring: !!form.recurring,
-				recurrence: form.recurrence || undefined,
-				paymentMethod: form.paymentMethod || undefined,
-				userId: getCurrentUserId()
-			};
-
-			const t = toast.loading('Adding expense...');
-			const newExpense = await api.post("/expenses", payload);
-
-			setExpenses(prev => [newExpense, ...prev]);
-			toast.success('Expense added successfully', { id: t });
-
-		} catch (e) {
-			console.warn("Create expense failed, adding locally", e);
-			const temp = {
-				id: Date.now(),
-				description: form.description,
-				source: form.source,
-				amount: Number(form.amount),
-				category: form.category,
-				date: form.date,
-				notes: form.notes,
-				recurring: !!form.recurring,
-				recurrence: form.recurrence || undefined,
-				paymentMethod: form.paymentMethod || undefined,
-				userId: getCurrentUserId()
-			};
-			setExpenses(prev => [temp, ...prev]);
-		} finally {
-			setForm({ amount: "", category: "", description: "", source: "", date: new Date().toISOString().slice(0, 10), notes: "" });
-			setExpenseModalOpen(false);
-		}
-	};
 
 	const deleteExpense = async (id) => {
-		setExpenses(prev => prev.filter(e => e.id !== id));
 		const t = toast.loading('Deleting expense...');
 		try {
 			await api.delete(`/expenses/${id}`);
-			fetchExpenses();
+			setExpenses(prev => prev.filter(e => e.id !== id));
+			setExpenseHistory(prev => prev?.filter(e => e.id !== id) ?? prev);
 			toast.success('Expense deleted successfully', { id: t });
 		} catch (err) {
 			toast.error('Failed to delete expense', { id: t });
 			console.warn('Failed to delete expense', err);
+			throw err;
 		}
 	};
 
-	const handleIncomeSubmit = async (e) => {
-		e.preventDefault();
-		if (editingIncomeId) {
-			try {
-				const t = toast.loading('Updating income...');
-				const updated = await api.put(`/incomes/${editingIncomeId}`, {
-					amount: incomeForm.amount,
-					source: incomeForm.source,
-					date: incomeForm.date,
-					category: incomeForm.category,
-					notes: incomeForm.notes,
-					recurring: !!incomeForm.recurring,
-					recurrence: incomeForm.recurrence || undefined
-				});
-				setIncomes(prev => prev.map(p => (p.id === editingIncomeId ? updated : p)));
-				toast.success('Income updated successfully', { id: t });
-			} catch (e) {
-				toast.error('Failed to update income');
-				console.warn("Update income failed, applying locally", e);
-				setIncomes(prev => prev.map(p => (p.id === editingIncomeId ? { ...p, ...incomeForm, amount: Number(incomeForm.amount) } : p)));
-			} finally {
-				setEditingIncomeId(null);
-				setIncomeForm({ amount: "", category: "", source: "", date: new Date().toISOString().slice(0, 10), notes: "" });
-				setIncomeModalOpen(false);
-			}
-			return;
-		}
-
+	const createExpenseFromTransactions = async (payload) => {
+		const t = toast.loading('Adding expense...');
 		try {
-			const payload = {
-				amount: incomeForm.amount,
-				source: incomeForm.source,
-				date: incomeForm.date,
-				category: incomeForm.category,
-				notes: incomeForm.notes,
-				recurring: !!incomeForm.recurring,
-				recurrence: incomeForm.recurrence || undefined,
-				userId: getCurrentUserId()
-			};
+			const newExpense = await api.post("/expenses", { ...payload, userId: getCurrentUserId() });
+			const normalizedExpense = normalizeExpense({ ...newExpense, merchant: payload.description, paymentSource: payload.source });
+			setExpenses(prev => [normalizedExpense, ...prev]);
+			setExpenseHistory(prev => prev ? [normalizedExpense, ...prev.filter(item => item.id !== normalizedExpense.id)] : prev);
+			toast.success('Expense added successfully', { id: t });
+			return newExpense;
+		} catch (error) {
+			toast.error('Failed to add expense', { id: t });
+			throw error;
+		}
+	};
 
-			const t = toast.loading('Adding income...');
-			const newIncome = await api.post("/incomes", payload);
+	const updateExpenseFromTransactions = async (id, payload) => {
+		const t = toast.loading('Updating expense...');
+		try {
+			const updated = await api.put(`/expenses/${id}`, { ...payload, userId: getCurrentUserId() });
+			const normalizedExpense = normalizeExpense({ ...updated, merchant: payload.description, paymentSource: payload.source });
+			setExpenses(prev => prev.map(item => (item.id === id ? normalizedExpense : item)));
+			setExpenseHistory(prev => prev?.map(item => (item.id === id ? normalizedExpense : item)) ?? prev);
+			toast.success('Expense updated successfully', { id: t });
+			return updated;
+		} catch (error) {
+			toast.error('Failed to update expense', { id: t });
+			throw error;
+		}
+	};
 
-			setIncomes(prev => [newIncome, ...prev]);
+	const createIncomeFromTransactions = async (payload) => {
+		const t = toast.loading('Adding income...');
+		try {
+			const newIncome = await api.post("/incomes", { ...payload, userId: getCurrentUserId() });
+			setIncomes(prev => [normalizeIncomeRecord(newIncome), ...prev]);
 			toast.success('Income added successfully', { id: t });
+			return newIncome;
+		} catch (error) {
+			toast.error('Failed to add income', { id: t });
+			throw error;
+		}
+	};
 
-		} catch (e) {
-			console.warn("Create income failed, adding locally", e);
-			const temp = {
-				id: Date.now(),
-				amount: Number(incomeForm.amount),
-				source: incomeForm.source,
-				date: incomeForm.date,
-				category: incomeForm.category,
-				notes: incomeForm.notes,
-				recurring: !!incomeForm.recurring,
-				recurrence: incomeForm.recurrence || undefined,
-				userId: getCurrentUserId()
-			};
-			setIncomes(prev => [temp, ...prev]);
-		} finally {
-			setIncomeForm({ amount: "", category: "", source: "", date: new Date().toISOString().slice(0, 10), notes: "" });
-			setIncomeModalOpen(false);
+	const updateIncomeFromTransactions = async (id, payload) => {
+		const t = toast.loading('Updating income...');
+		try {
+			const updated = await api.put(`/incomes/${id}`, { ...payload, userId: getCurrentUserId() });
+			setIncomes(prev => prev.map(item => (item.id === id ? normalizeIncomeRecord(updated) : item)));
+			toast.success('Income updated successfully', { id: t });
+			return updated;
+		} catch (error) {
+			toast.error('Failed to update income', { id: t });
+			throw error;
 		}
 	};
 
@@ -393,10 +363,10 @@ function AppController() {
 			category: expense.category || "",
 			description: expense.description || "",
 			source: expense.source || "",
-			date: expense.date ? expense.date.slice(0, 10) : new Date().toISOString().slice(0, 10),
+			date: expense.date || new Date().toISOString().slice(0, 10),
 			notes: expense.notes || "",
-			recurring: !!expense.recurring,
-			recurrence: expense.recurrence || "monthly",
+			recurring: Boolean(expense.isRecurring ?? expense.recurring),
+			recurrence: expense.recurrenceFrequency || expense.recurrence || "monthly",
 			paymentMethod: expense.paymentMethod || ""
 		});
 		setEditingExpenseId(expense.id);
@@ -409,36 +379,18 @@ function AppController() {
 		setExpenseModalOpen(false);
 	};
 
-	const openEditIncome = (income) => {
-		setIncomeForm({
-			amount: income.amount || "",
-			category: income.category || "",
-			source: income.source || "",
-			date: income.date ? income.date.slice(0, 10) : new Date().toISOString().slice(0, 10),
-			notes: income.notes || "",
-			recurring: !!income.recurring,
-			recurrence: income.recurrence || "monthly"
-		});
-		setEditingIncomeId(income.id);
-		setIncomeModalOpen(true);
-	};
-
-	const cancelIncomeEdit = () => {
-		setEditingIncomeId(null);
-		setIncomeForm({ amount: "", category: "", source: "", date: new Date().toISOString().slice(0, 10), notes: "", recurring: false, recurrence: "monthly" });
-		setIncomeModalOpen(false);
-	};
-
 	const deleteIncome = async (id) => {
-		setIncomes(prev => prev.filter(i => i.id !== id));
 		const t = toast.loading('Deleting income...');
 		try {
 			await api.delete(`/incomes/${id}`);
-			fetchIncomes();
+			setIncomes(prev => prev.filter(i => i.id !== id));
+			void fetchIncomes();
 			toast.success('Income deleted successfully', { id: t });
+			return true;
 		} catch (err) {
 			toast.error('Failed to delete income', { id: t });
 			console.warn('Failed to delete income', err);
+			return false;
 		}
 	};
 
@@ -597,8 +549,21 @@ function AppController() {
 
 	const onAuthSuccess = (token) => {
 		setAuthToken(token);
+		setAnalyticsDataStatus({ incomes: "loading", expenses: "loading" });
 		fetchExpenses();
+		fetchExpenseHistory();
 		fetchIncomes();
+		fetchSavingsHistory();
+		fetchBudgets();
+		fetchBudgetSummary();
+		(async () => {
+			try {
+				const data = await api.get("/dashboard");
+				setDashboardTotals(data.totals || {});
+			} catch (error) {
+				console.warn("Failed to fetch dashboard", error);
+			}
+		})();
 	};
 
 	const logout = () => {
@@ -608,7 +573,7 @@ function AppController() {
 	};
 
 	// AppLayout expects: monthNames, selectedMonth, setSelectedMonth, selectedYear, setSelectedYear, dateFilter, setDateFilter, authToken, logout
-	const layoutProps = { monthNames, selectedMonth, setSelectedMonth, selectedYear, setSelectedYear, dateFilter, setDateFilter, authToken, logout };
+	const layoutProps = { logout };
 
 	return (
 		<BrowserRouter future={{ v7_startTransition: true }}>
@@ -622,6 +587,12 @@ function AppController() {
 				<Route element={<ProtectedRoute />}>
 					<Route element={<AppLayout {...layoutProps} />}>
 												<Route index element={<Dashboard
+							incomes={incomes}
+							expenses={expenses}
+							savingsHistory={savingsHistory}
+							savingsHistoryStatus={savingsHistoryStatus}
+							onCreateExpense={createExpenseFromTransactions}
+							onCreateIncome={createIncomeFromTransactions}
 							availableBalance={dashboardTotals.availableBalance != null ? dashboardTotals.availableBalance : (availableBalance + (savingsBalanceAdjustment || 0))}
 							totalSavings={totalSavings}
 							computedTotalSavings={dashboardTotals.totalSavings != null ? dashboardTotals.totalSavings : computedTotalSavingsFromGoals}
@@ -634,21 +605,12 @@ function AppController() {
 							savingsRate={savingsRate}
 							dateFilter={dateFilter}
 							setDateFilter={setDateFilter}
-							monthlyBudget={monthlyBudgetValue}
-							setMonthlyBudget={setMonthlyBudgetForCurrentMonth}
 							combinedLineData={combinedLineData}
 							pieData={pieData}
 							overBudgetCategories={overBudgetCategories}
-							percentBudgetUsed={percentBudgetUsed}
-							budgetColor={budgetColor}
-							budgetRemaining={budgetRemaining}
 							COLORS={COLORS}
 							currencySymbol={currencySymbol}
 							formatCurrency={formatCurrency}
-							  expenses={expenses}
-							budgets={perCategoryBudgets}
-							budgetsMeta={budgetsMeta}
-							onBudgetsUpdated={fetchBudgets}
 							totalMonthlyBudget={budgetSummary.totalMonthlyBudget}
 							totalBudgetSpent={budgetSummary.totalBudgetSpent}
 							totalBudgetRemaining={budgetSummary.totalBudgetRemaining}
@@ -658,24 +620,17 @@ function AppController() {
 
 						<Route path="expenses" element={<Expenses
 							expenses={expenses}
+							expenseHistory={expenseHistory}
 							form={form}
-							setForm={setForm}
-							handleSubmit={handleSubmit}
 							expenseModalOpen={expenseModalOpen}
 							setExpenseModalOpen={setExpenseModalOpen}
 							deleteExpense={deleteExpense}
 							openEditExpense={openEditExpense}
+							onCreateExpense={createExpenseFromTransactions}
+							onUpdateExpense={updateExpenseFromTransactions}
 							editingExpenseId={editingExpenseId}
 							cancelExpenseEdit={cancelExpenseEdit}
 							budgets={perCategoryBudgets}
-							budgetsMeta={budgetsMeta}
-							onBudgetsUpdated={fetchBudgets}
-							monthlyBudget={monthlyBudgetValue}
-							percentBudgetUsed={percentBudgetUsed}
-							budgetRemaining={monthlyRemainingValue}
-							budgetColor={budgetColor}
-							overBudgetCategories={overBudgetCategories}
-							COLORS={COLORS}
 							selectedYear={selectedYear}
 							selectedMonth={selectedMonth}
 							currencySymbol={currencySymbol}
@@ -684,30 +639,26 @@ function AppController() {
 
 						<Route path="income" element={<Income
 							incomes={incomes}
-							incomeForm={incomeForm}
-							setIncomeForm={setIncomeForm}
-							handleIncomeSubmit={handleIncomeSubmit}
-							incomeModalOpen={incomeModalOpen}
-							setIncomeModalOpen={setIncomeModalOpen}
 							deleteIncome={deleteIncome}
-							openEditIncome={openEditIncome}
-							editingIncomeId={editingIncomeId}
-							cancelIncomeEdit={cancelIncomeEdit}
+							onCreateExpense={createExpenseFromTransactions}
+							onCreateIncome={createIncomeFromTransactions}
+							onUpdateExpense={updateExpenseFromTransactions}
+							onUpdateIncome={updateIncomeFromTransactions}
 							selectedYear={selectedYear}
 							selectedMonth={selectedMonth}
 							currencySymbol={currencySymbol}
 							formatCurrency={formatCurrency}
 						/>} />
 
-						<Route path="transactions" element={<Transactions incomes={incomes} expenses={expenses} savingsHistory={savingsHistory} selectedYear={selectedYear} selectedMonth={selectedMonth} deleteIncome={deleteIncome} deleteExpense={deleteExpense} openEditIncome={openEditIncome} openEditExpense={openEditExpense} currencySymbol={currencySymbol} formatCurrency={formatCurrency} />} />
+						<Route path="transactions" element={<Transactions incomes={incomes} expenses={expenses} savingsHistory={savingsHistory} selectedYear={selectedYear} selectedMonth={selectedMonth} deleteIncome={deleteIncome} deleteExpense={deleteExpense} openEditExpense={openEditExpense} onCreateExpense={createExpenseFromTransactions} onCreateIncome={createIncomeFromTransactions} onUpdateExpense={updateExpenseFromTransactions} onUpdateIncome={updateIncomeFromTransactions} currencySymbol={currencySymbol} formatCurrency={formatCurrency} />} />
 
-						<Route path="budget" element={<Budget budgets={perCategoryBudgets} budgetsMeta={budgetsMeta} onBudgetsUpdated={fetchBudgets} monthlyBudget={monthlyBudgetValue} setMonthlyBudget={setMonthlyBudgetForCurrentMonth} percentBudgetUsed={percentBudgetUsed} budgetRemaining={budgetRemaining} budgetColor={budgetColor} overBudgetCategories={overBudgetCategories} COLORS={COLORS} selectedYear={selectedYear} selectedMonth={selectedMonth} currencySymbol={currencySymbol} formatCurrency={formatCurrency} />} />
+						<Route path="budget" element={<Budget budgets={perCategoryBudgets} budgetsMeta={budgetsMeta} onBudgetsUpdated={refreshBudgetData} monthlyBudget={monthlyBudgetValue} setMonthlyBudget={setMonthlyBudgetForCurrentMonth} percentBudgetUsed={percentBudgetUsed} budgetRemaining={budgetRemaining} budgetColor={budgetColor} overBudgetCategories={overBudgetCategories} COLORS={COLORS} selectedYear={selectedYear} selectedMonth={selectedMonth} currencySymbol={currencySymbol} formatCurrency={formatCurrency} />} />
 
 						<Route path="debt-bills" element={<DebtBills selectedYear={selectedYear} selectedMonth={selectedMonth} currencySymbol={currencySymbol} formatCurrency={formatCurrency} />} />
 
-						<Route path="analytics" element={<Analytics combinedLineData={combinedLineData} pieData={pieData} currencySymbol={currencySymbol} formatCurrency={formatCurrency} />} />
+						<Route path="analytics" element={<Analytics incomes={analyticsDataStatus.incomes === "loaded" ? incomes : undefined} expenses={analyticsDataStatus.expenses === "loaded" ? expenseHistory : undefined} incomeStatus={analyticsDataStatus.incomes} expenseStatus={analyticsDataStatus.expenses} budgets={perCategoryBudgets} budgetSummary={budgetSummary} selectedYear={selectedYear} selectedMonth={selectedMonth} currencySymbol={currencySymbol} formatCurrency={formatCurrency} />} />
 
-						<Route path="profile" element={<Profile totalDeposits={totalIncomes} totalWithdrawals={totalExpenses} totalSavings={totalSavings} savingsRate={savingsRate} savingsRateColor={savingsRateColor} currencySymbol={currencySymbol} formatCurrency={formatCurrency} />} />
+						<Route path="profile" element={<Profile totalDeposits={totalIncomes} totalWithdrawals={totalExpenses} totalSavings={totalSavings} savingsRate={savingsRate} savingsRateColor={savingsRateColor} currencySymbol={currencySymbol} formatCurrency={formatCurrency} logout={logout} />} />
 
 						<Route path="settings" element={<Settings currencyCode={currencyCode} setCurrencyCode={setCurrencyCode} currencySymbol={currencySymbol} formatCurrency={formatCurrency} />} />
 
