@@ -92,6 +92,9 @@ const deleteAccount = async (req, res) => {
       await tx.income.deleteMany({ where: { userId } });
       await tx.budget.deleteMany({ where: { userId } });
       await tx.savings.deleteMany({ where: { userId } });
+      await tx.debtPayment.deleteMany({ where: { userId } });
+      await tx.debt.deleteMany({ where: { userId } });
+      await tx.bill.deleteMany({ where: { userId } });
       await tx.user.delete({ where: { id: userId } });
     });
 
