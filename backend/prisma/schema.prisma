@@ -77,9 +77,9 @@ model Debt {
   id               Int       @id @default(autoincrement())
   name             String
   debtType         String
-  originalAmount   Decimal
-  remainingBalance Decimal
-  minimumPayment   Decimal?
+  originalAmount   Float
+  remainingBalance Float
+  minimumPayment   Float?
   dueDate          DateTime?
   paymentFrequency String?
   status           String    @default("active")
@@ -99,7 +99,7 @@ model Bill {
   id               Int       @id @default(autoincrement())
   name             String
   category         String
-  amount           Decimal
+  amount           Float
   billingFrequency String    @default("monthly")
   nextBillingDate  DateTime?
   paymentMethod    String?
@@ -162,7 +162,7 @@ model DebtPayment {
   debt      Debt     @relation(fields: [debtId], references: [id], onDelete: Cascade)
   userId    Int
   user      User     @relation(fields: [userId], references: [id])
-  amount    Decimal
+  amount    Float
   date      DateTime @default(now())
   notes     String?
   createdAt DateTime @default(now())
