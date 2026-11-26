@@ -26,7 +26,7 @@ const buildBillPayload = (data) => {
   if (data.billingFrequency != null) payload.billingFrequency = data.billingFrequency === "" ? "monthly" : String(data.billingFrequency).trim();
   if (data.nextBillingDate != null) payload.nextBillingDate = data.nextBillingDate ? new Date(data.nextBillingDate) : null;
   if (data.paymentMethod != null) payload.paymentMethod = data.paymentMethod === "" ? null : String(data.paymentMethod).trim();
-  if (data.autoPay != null) payload.autoPay = Boolean(data.autoPay);
+  if (data.autoPay != null) payload.autoPay = data.autoPay;
   if (data.status != null) payload.status = String(data.status).trim();
   if (data.notes != null) payload.notes = data.notes === "" ? null : String(data.notes).trim();
   if (data.account != null) payload.account = data.account === "" ? null : String(data.account).trim();
@@ -43,8 +43,20 @@ const validateBillPayload = (payload) => {
     throw createError("Category is required", 400);
   }
 
+  if (payload.amount != null && !Number.isFinite(payload.amount)) {
+    throw createError("Amount must be a valid number", 400);
+  }
+
   if (payload.amount != null && payload.amount < 0) {
     throw createError("Amount cannot be negative", 400);
+  }
+
+  if (payload.autoPay != null && typeof payload.autoPay !== "boolean") {
+    throw createError("Auto-pay must be a boolean", 400);
+  }
+
+  if (payload.nextBillingDate instanceof Date && Number.isNaN(payload.nextBillingDate.getTime())) {
+    throw createError("Invalid next billing date", 400);
   }
 };
 
@@ -211,6 +223,10 @@ const payBill = async (id, data, userId) => {
       throw createError("Bill not found or not permitted", 403);
     }
 
+    if (["paused", "cancelled", "inactive"].includes(String(existing.status).toLowerCase())) {
+      throw createError("This bill is not available for payment", 400);
+    }
+
     let payAmount;
     if (data && data.amount != null && data.amount !== "") {
       payAmount = Number(data.amount);
@@ -296,10 +312,11 @@ const payBill = async (id, data, userId) => {
 const getBillsSummary = async (userId) => {
   const uid = Number(userId);
 
+  const billableStatuses = { notIn: ["inactive", "cancelled", "paused"] };
   const [totalBillsCount, autoPayCount, allBills] = await Promise.all([
     prisma.bill.count({ where: { userId: uid } }),
-    prisma.bill.count({ where: { userId: uid, autoPay: true } }),
-    prisma.bill.findMany({ where: { userId: uid, status: { not: "inactive" } } })
+    prisma.bill.count({ where: { userId: uid, autoPay: true, status: billableStatuses } }),
+    prisma.bill.findMany({ where: { userId: uid, status: billableStatuses } })
   ]);
 
   let totalMonthlyCommitment = 0;

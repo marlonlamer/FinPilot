@@ -34,7 +34,7 @@ const matchesSearch = (item, query) => {
 
 const filterByTimeframe = (item, timeframe) => {
   if (!timeframe || timeframe === "All") return true;
-  const date = parseDateValue(item.nextPaymentDate || item.nextBillingDate);
+  const date = parseDateValue(item.dueDate || item.nextPaymentDate || item.nextBillingDate);
   if (!date) return true;
 
   const now = new Date();
@@ -54,7 +54,7 @@ const filterByTimeframe = (item, timeframe) => {
 const sortItems = (items, sortBy) => {
   const list = [...items];
   if (sortBy === "Amount") {
-    return list.sort((a, b) => parseAmount(a.amount || a.amountDue) - parseAmount(b.amount || b.amountDue));
+    return list.sort((a, b) => parseAmount(a.amount ?? a.minimumPayment) - parseAmount(b.amount ?? b.minimumPayment));
   }
 
   if (sortBy === "Oldest") {
@@ -66,9 +66,11 @@ const sortItems = (items, sortBy) => {
   }
 
   return list.sort((a, b) => {
-    const aDate = parseDateValue(a.nextPaymentDate || a.nextBillingDate);
-    const bDate = parseDateValue(b.nextPaymentDate || b.nextBillingDate);
-    return (aDate?.getTime() || 0) - (bDate?.getTime() || 0);
+    const aDate = parseDateValue(a.dueDate || a.nextPaymentDate || a.nextBillingDate);
+    const bDate = parseDateValue(b.dueDate || b.nextPaymentDate || b.nextBillingDate);
+    if (!aDate) return bDate ? 1 : 0;
+    if (!bDate) return -1;
+    return aDate.getTime() - bDate.getTime();
   });
 };
 

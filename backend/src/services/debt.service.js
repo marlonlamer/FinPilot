@@ -53,6 +53,12 @@ const validateDebtPayload = (payload) => {
     throw createError("Debt type is required", 400);
   }
 
+  for (const field of ["originalAmount", "remainingBalance", "minimumPayment"]) {
+    if (payload[field] != null && !Number.isFinite(payload[field])) {
+      throw createError(`${field} must be a valid number`, 400);
+    }
+  }
+
   if (payload.originalAmount != null && payload.originalAmount < 0) {
     throw createError("Original amount cannot be negative", 400);
   }
@@ -63,6 +69,10 @@ const validateDebtPayload = (payload) => {
 
   if (payload.minimumPayment != null && payload.minimumPayment < 0) {
     throw createError("Minimum payment cannot be negative", 400);
+  }
+
+  if (payload.dueDate instanceof Date && Number.isNaN(payload.dueDate.getTime())) {
+    throw createError("Invalid due date", 400);
   }
 };
 

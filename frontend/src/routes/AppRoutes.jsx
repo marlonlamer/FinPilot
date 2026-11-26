@@ -262,6 +262,12 @@ function AppController() {
 		await fetchBudgetSummary();
 	};
 
+	const refreshDebtBillsData = async () => {
+		await Promise.all([fetchExpenses(), fetchExpenseHistory(), refreshBudgetData()]);
+		const data = await api.get("/dashboard");
+		setDashboardTotals(data.totals || {});
+	};
+
 	useEffect(() => {
 		if (localStorage.getItem('token')) {
 			fetchBudgets();
@@ -654,7 +660,7 @@ function AppController() {
 
 						<Route path="budget" element={<Budget budgets={perCategoryBudgets} budgetsMeta={budgetsMeta} onBudgetsUpdated={refreshBudgetData} monthlyBudget={monthlyBudgetValue} setMonthlyBudget={setMonthlyBudgetForCurrentMonth} percentBudgetUsed={percentBudgetUsed} budgetRemaining={budgetRemaining} budgetColor={budgetColor} overBudgetCategories={overBudgetCategories} COLORS={COLORS} selectedYear={selectedYear} selectedMonth={selectedMonth} currencySymbol={currencySymbol} formatCurrency={formatCurrency} />} />
 
-						<Route path="debt-bills" element={<DebtBills selectedYear={selectedYear} selectedMonth={selectedMonth} currencySymbol={currencySymbol} formatCurrency={formatCurrency} />} />
+						<Route path="debt-bills" element={<DebtBills selectedYear={selectedYear} selectedMonth={selectedMonth} currencySymbol={currencySymbol} formatCurrency={formatCurrency} onFinancialDataUpdated={refreshDebtBillsData} />} />
 
 						<Route path="analytics" element={<Analytics incomes={analyticsDataStatus.incomes === "loaded" ? incomes : undefined} expenses={analyticsDataStatus.expenses === "loaded" ? expenseHistory : undefined} incomeStatus={analyticsDataStatus.incomes} expenseStatus={analyticsDataStatus.expenses} budgets={perCategoryBudgets} budgetSummary={budgetSummary} selectedYear={selectedYear} selectedMonth={selectedMonth} currencySymbol={currencySymbol} formatCurrency={formatCurrency} />} />
 

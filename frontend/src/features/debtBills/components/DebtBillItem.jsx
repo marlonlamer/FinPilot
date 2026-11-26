@@ -1,6 +1,29 @@
+import { useState } from "react";
 import DebtStatusBadge from "./DebtStatusBadge";
 
-export default function DebtBillItem({ name, debtType, amountDue, remainingBalance, nextPaymentDate, status, repaymentPercentage }) {
+export default function DebtBillItem({
+  debt,
+  formatCurrency,
+  formatDate,
+  onPay,
+  onEdit,
+  onDelete,
+}) {
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const {
+    name,
+    debtType,
+    minimumPayment,
+    remainingBalance,
+    dueDate,
+    status,
+    repaymentPercentage,
+    originalAmount,
+    paymentFrequency,
+    account,
+    notes,
+  } = debt;
+
   return (
     <div className="debt-bill-item-card">
       <div className="debt-bill-item-row">
@@ -8,12 +31,12 @@ export default function DebtBillItem({ name, debtType, amountDue, remainingBalan
           <div className="debt-bill-item-title">{name}</div>
           <div className="debt-bill-item-subtitle">{debtType}</div>
         </div>
-        <div className="debt-bill-item-amount">{amountDue}</div>
+        <div className="debt-bill-item-amount">{minimumPayment != null ? formatCurrency(minimumPayment) : "—"}</div>
       </div>
 
       <div className="debt-bill-item-details">
-        <span>Remaining {remainingBalance}</span>
-        <span>Next payment {nextPaymentDate}</span>
+        <span>Remaining {formatCurrency(remainingBalance)}</span>
+        <span>Due {formatDate(dueDate)}</span>
       </div>
 
       <div className="debt-bill-item-footer">
@@ -27,10 +50,20 @@ export default function DebtBillItem({ name, debtType, amountDue, remainingBalan
       </div>
 
       <div className="debt-bill-item-actions">
-        <button type="button" className="debt-action-button">Pay</button>
-        <button type="button" className="debt-action-button">Edit</button>
-        <button type="button" className="debt-action-button">Details</button>
+        <button type="button" className="debt-action-button" onClick={onPay} disabled={remainingBalance <= 0}>Pay</button>
+        <button type="button" className="debt-action-button" onClick={onEdit}>Edit</button>
+        <button type="button" className="debt-action-button" onClick={() => setDetailsOpen((open) => !open)} aria-expanded={detailsOpen}>Details</button>
+        <button type="button" className="debt-action-button debt-action-danger" onClick={onDelete}>Delete</button>
       </div>
+      {detailsOpen ? (
+        <div className="debt-bill-extra-details">
+          <span>Original amount: {formatCurrency(originalAmount)}</span>
+          <span>Minimum payment: {minimumPayment != null ? formatCurrency(minimumPayment) : "—"}</span>
+          <span>Frequency: {paymentFrequency || "—"}</span>
+          <span>Account: {account || "—"}</span>
+          {notes ? <span>Notes: {notes}</span> : null}
+        </div>
+      ) : null}
     </div>
   );
 }

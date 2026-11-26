@@ -48,6 +48,9 @@ const createTransaction = (calls) => ({
   expense: { deleteMany: async (args) => calls.push(["expense.deleteMany", args]) },
   income: { deleteMany: async (args) => calls.push(["income.deleteMany", args]) },
   budget: { deleteMany: async (args) => calls.push(["budget.deleteMany", args]) },
+  debtPayment: { deleteMany: async (args) => calls.push(["debtPayment.deleteMany", args]) },
+  debt: { deleteMany: async (args) => calls.push(["debt.deleteMany", args]) },
+  bill: { deleteMany: async (args) => calls.push(["bill.deleteMany", args]) },
   user: { delete: async (args) => calls.push(["user.delete", args]) }
 });
 
@@ -78,6 +81,9 @@ test("deletes only the authenticated user's account records after password confi
     ["income.deleteMany", { where: { userId: 5 } }],
     ["budget.deleteMany", { where: { userId: 5 } }],
     ["savings.deleteMany", { where: { userId: 5 } }],
+    ["debtPayment.deleteMany", { where: { userId: 5 } }],
+    ["debt.deleteMany", { where: { userId: 5 } }],
+    ["bill.deleteMany", { where: { userId: 5 } }],
     ["user.delete", { where: { id: 5 } }]
   ]);
 });

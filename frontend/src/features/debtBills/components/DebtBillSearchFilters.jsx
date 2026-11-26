@@ -6,6 +6,10 @@ export default function DebtBillSearchFilters({
   sortBy,
   onSortChange,
   section,
+  statusOptions = [],
+  typeOptions = [],
+  categoryOptions = [],
+  frequencyOptions = [],
 }) {
   const sectionLabel = section === "debt" ? "Debt" : "Bills";
 
@@ -25,13 +29,7 @@ export default function DebtBillSearchFilters({
           Status
           <select value={filters.status} onChange={(e) => onFilterChange("status", e.target.value)}>
             <option>All</option>
-            <option>Active</option>
-            <option>Upcoming</option>
-            <option>Paused</option>
-            <option>Cancelled</option>
-            <option>Overdue</option>
-            <option>Due Soon</option>
-            <option>On Track</option>
+            {statusOptions.map((option) => <option key={option}>{option}</option>)}
           </select>
         </label>
 
@@ -41,9 +39,7 @@ export default function DebtBillSearchFilters({
               Debt type
               <select value={filters.debtType} onChange={(e) => onFilterChange("debtType", e.target.value)}>
                 <option>All</option>
-                <option>Loan</option>
-                <option>Card</option>
-                <option>Home Loan</option>
+                {typeOptions.map((option) => <option key={option}>{option}</option>)}
               </select>
             </label>
             <label>
@@ -62,20 +58,14 @@ export default function DebtBillSearchFilters({
               Category
               <select value={filters.category} onChange={(e) => onFilterChange("category", e.target.value)}>
                 <option>All</option>
-                <option>Electricity</option>
-                <option>Entertainment</option>
-                <option>Internet</option>
-                <option>Health</option>
-                <option>Mobile</option>
+                {categoryOptions.map((option) => <option key={option}>{option}</option>)}
               </select>
             </label>
             <label>
               Billing frequency
               <select value={filters.billingFrequency} onChange={(e) => onFilterChange("billingFrequency", e.target.value)}>
                 <option>All</option>
-                <option>Monthly</option>
-                <option>Weekly</option>
-                <option>Yearly</option>
+                {frequencyOptions.map((option) => <option key={option}>{option}</option>)}
               </select>
             </label>
           </>
